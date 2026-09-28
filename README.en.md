@@ -442,7 +442,7 @@ It does **not** accumulate — at most one new reminder in any single body — b
 
 **"Never written to history" means it leaves the model's context, not that it is erased from disk.** The stock accounting entry is still written to the JSONL with the original text; it simply renders as empty and never re-enters context. If your threat model requires nothing on local disk, this is not that.
 
-**The performance impact of module-level fallback was not measured.** A 5.49 MB module moving from bytecode to source parsing costs startup time; we did not quantify it.
+**The performance impact of module-level fallback was not measured.** A 5.49 MB module moving from bytecode to source parsing costs startup time; we did not quantify it. Later, on 2.1.280, we applied the same fallback to a different module (the one holding the system prompt, about 4.0 MB of source) and measured it: time from launch to the first request went up by about 0.2 s (0.37 → 0.58 s); `--version` was unaffected. This repository's module is still not measured on its own, but that gives the order of magnitude. Method and numbers: [claude-code-strip-injections](https://github.com/lllq-123/claude-code-strip-injections/blob/main/README.en.md).
 
 **Every version change invalidates all of this.** The minified names (`SBn`, `bBn`, `yBn`, `htt`, `ONn`) and every offset belong to 2.1.258 and are included only to make the explanation concrete. Locate things by structural anchors instead.
 
