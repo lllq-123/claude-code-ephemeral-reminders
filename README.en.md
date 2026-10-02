@@ -470,8 +470,9 @@ The difference was not cleverness. One was **inferring from a heuristic**; the o
 
 ## Related
 
-Other Claude Code reversing and configuration notes from the same author:
+Related projects from the same author:
 
+- [codex-ephemeral-context](https://github.com/lllq-123/codex-ephemeral-context) — **ephemeral context for Codex app-server**: a per-turn developer tail that stays out of subsequent history, with pinned source patches and an offline probe; a separate implementation from this project
 - [claude-code-strip-injections](https://github.com/lllq-123/claude-code-strip-injections) — disabling unwanted context injections, and the general method for equal-length byte patches
 - [claude-code-turn-anchor](https://github.com/lllq-123/claude-code-turn-anchor) — a periodic anchor **without touching the binary** (hook + append-only). If the edits here are too heavy for you, start there
 - [claude-code-cache-keepalive](https://github.com/lllq-123/claude-code-cache-keepalive) — stable prefixes and TTL keepalive for the prompt cache

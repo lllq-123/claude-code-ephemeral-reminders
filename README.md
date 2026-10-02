@@ -470,8 +470,9 @@ cmd = [binary, '-p', '--safe-mode', '--bare',
 
 ## 相关
 
-同一个作者的其他 Claude Code 逆向/配置笔记：
+同一个作者的相关项目：
 
+- [codex-ephemeral-context](https://github.com/lllq-123/codex-ephemeral-context) — **Codex app-server 版阅后即焚**：当轮 developer tail 不进入后续历史，附固定版本源码补丁与离线探针；与本文是两套独立实现
 - [claude-code-strip-injections](https://github.com/lllq-123/claude-code-strip-injections) — 关掉不想要的 context 注入，以及等长字节 patch 的通用方法
 - [claude-code-turn-anchor](https://github.com/lllq-123/claude-code-turn-anchor) — **不改 binary** 的周期性锚点方案（hook + append-only）。如果本文的改动对你太重，先看这个
 - [claude-code-cache-keepalive](https://github.com/lllq-123/claude-code-cache-keepalive) — prompt cache 的稳定前缀与 TTL 保活
