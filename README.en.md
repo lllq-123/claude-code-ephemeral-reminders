@@ -6,7 +6,21 @@ Along the way it answers a more general question: **the plaintext JavaScript is 
 
 [中文](README.md)
 
-This document is based on Claude Code `2.1.258`. Every offset below belongs to that one build and **copying them will break something**. The value here is the method, not the numbers.
+The original investigation used Claude Code `2.1.258`. The binary offsets below apply only to that build.
+
+## 2.1.321 follow-up: where did the reminder go in ordinary chat?
+
+Tested on November 22, 2026, using Fable 5.2 through a first-party Claude Code subscription. **Widening the trigger from tool results to ordinary user messages is only half the change.** A local mock with a custom `ANTHROPIC_BASE_URL` exercised the temporary-copy path (transient). The subscription requests took a different path (kept), where the CLI renders a stored record into an official turn-scoped system message. Test each path separately.
+
+| Case on the same client | Outgoing request | Could the model use the note? |
+|---|---|---|
+| Original tutorial edits, ordinary chat | JSONL contained the text and `clearAt`. The beta header was present, but the note was missing from the message array. Enabling and disabling the local attachment allowlist gave the same result. | It returned the order number from the user message and reported the random menu label on the note as missing. |
+| Same edits, after an actual read-only tool call | The tool result was followed by a `role: "system"` message containing the note and `clear_at: "next_user_message"`. | It returned the random label. On the next user turn it could not recover a second random pickup code that the reply had never disclosed. |
+| Fix ordering for newly created notes, then resume the old test conversation | The new note followed its user message and was resent unchanged in the same position on the next turn. Previously missing notes stayed out of the request. | Ordinary chat passed the same current-turn and next-turn checks. |
+
+**The failure was in message ordering.** The modified generator accepted ordinary user input. The request builder still sorted attachments around tool results, moving the new record ahead of its owning user message. Processing that user message then cleared the pending reminder. The tested fix versioned newly created scoped secondary records locally. During sorting, only tagged records were placed after their owning ordinary user message. Tool results, other attachments and untagged records from previous sessions kept their original ordering.
+
+With the Messages API, append e.g. `{"role":"system","content":"Answer this turn in one sentence.","clear_at":"next_user_message"}` after the user message and send the `mid-conversation-system-clear-at-2026-08-21` beta header. Resend that message verbatim in its original history position. The server stops rendering it once a later user message exists. A tool result counts as a user message too. For a visibility test, put two random values in the note, ask for the first on the current turn, and ask for the second on the next turn so the answer cannot be copied from the previous reply. [Official turn-scoped system message documentation](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#turn-scoped-system-messages)
 
 ---
 
@@ -75,7 +89,7 @@ Resolution order is env → client data → per-model default text.
 
 **"I can grep this sentence out of the JSONL" does not prove "it is in anyone's context."** Do not use `*_sent` entries to compute context cost or to decide whether a model is hallucinating.
 
-The inverse does hold: a `*_sent` entry is reliable evidence that a splice really happened on that turn. It is only written when the splice occurs.
+In the 2.1.258 temporary-copy path tested here, a `*_sent` entry corresponds to a splice. For later versions, check the outgoing request on the target connection, as in the 2.1.321 comparison above.
 
 ### Three limitations in the stock behaviour
 
