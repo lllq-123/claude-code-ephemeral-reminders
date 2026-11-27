@@ -1,14 +1,47 @@
 # claude-code-ephemeral-reminders
 
-Claude Code has a class of reminder that is **spliced into each outgoing request and never written to the conversation history**. This document covers what it is, how to turn it off, and how to turn it into a channel that is **present on every request, changeable at any time, and invisible to the history**.
+Claude Code has a class of temporary reminder delivered with outgoing requests. This document covers what it is, how to turn it off, and how to feed it dynamic content from a file. **The latest 2.1.321 v3 adaptation sends only on the first request after human input, without adding another note on tool continuations.** The temporary-copy path (transient) and the history-preserving path (kept) store things differently; “never written to history” does not describe both.
 
 Along the way it answers a more general question: **the plaintext JavaScript is right there in your Bun-compiled binary, you replaced some bytes with the same number of bytes, and nothing changed.** Here is why, and what to do about it.
 
 [中文](README.md)
 
-The original investigation used Claude Code `2.1.258`. The binary offsets below apply only to that build.
+The original investigation used Claude Code `2.1.258`. Except for the versioned updates at the top, the body preserves that build's mechanism, offsets and measurements. Its “one copy per request” result does not describe 2.1.321 v3. This repository does not distribute Claude Code executables.
+
+## 2.1.321 v3: send only on the first request after human input
+
+The November 27, 2026 update targets the **secondary slot configured with `file:`**. Each human input can read the current file and send a note on its first request. Tool-result continuations neither read the file nor add a note. The next human input reads it again. Fixed-text secondary and batching reminders retain their existing conditions.
+
+“Human input” here is a classification of CLI message structure:
+
+| Last non-attachment message | Can the file slot trigger? |
+|---|---|
+| Ordinary `user`, with text or user attachments such as images | Yes |
+| A `user` containing any `tool_result` block, even mixed with text | No; inspect every content block, not just the first |
+| Internal metadata (`isMeta`), task delivery (`taskDelivery` is defined), or a compaction summary (`isCompactSummary`) | No |
+| A non-`user` message or fork bootstrap message | No |
+
+The shared entry gate still accepts ordinary users and preserves the fork guard. **The file slot has the additional filters above**, shared by transient and kept delivery. Widening the entry gate alone, or changing just one delivery path, is insufficient. Being eligible does not guarantee a note: v3 suppresses missing, blank, non-regular, over-32-KiB or unreadable files.
+
+### Five requests, only two new notes
+
+A real 2.1.321 CLI connected to an isolated local mock service ran this sequence: first human input → three separate Read-result continuations → second human input. These are **new notes per request**. v2/v3 name revisions of this adaptation, not official Claude Code versions.
+
+| Adaptation and actual delivery path | Human 1 | Read result 1 | Read result 2 | Read result 3 | Human 2 |
+|---|---|---|---|---|---|
+| v2, kept (previous behavior) | 1 | 1 | 1 | 1 | 1 |
+| v3, kept | 1 | 0 | 0 | 0 | 1 |
+| v3, transient | 1 | 0 | 0 | 0 | 1 |
+
+**This test establishes CLI request construction; it called no online model.** It is separate from the November 22 subscription-path and model-response tests preserved below.
+
+Kept delivery resends the first note verbatim in its original position as `role: "system"` with `clear_at: "next_user_message"`. Although a tool result was not typed by a person, it is a later `role: "user"` in the API and clears the old note; v3 adds no replacement after it. **Finding the old text in a later request proves neither a new note nor continued model visibility.** Leave that history intact. [Official turn-scoped system message rules](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages#turn-scoped-system-messages)
+
+To reproduce, keep one CLI process and SID alive. Have the mock return three Read calls in succession and then finish the first input; send the second human input afterwards. Establish whether each run actually exercises kept or transient: one custom-`ANTHROPIC_BASE_URL` run does not establish both. Inspect the final user message and any new note following it in each outgoing request, then compare newly appended local `secondary_reminder_sent` records. Kept should add only two records overall, preserving the first note's text and history position. See the [2.1.321 examples](examples/sample-output.md#21321-v3-human-input-only) for request shapes and counting.
 
 ## 2.1.321 follow-up: where did the reminder go in ordinary chat?
+
+**The following preserves the November 22, 2026 v1/v2 history.**
 
 Tested on November 22, 2026, using Fable 5.2 through a first-party Claude Code subscription. **Widening the trigger from tool results to ordinary user messages is only half the change.** A local mock with a custom `ANTHROPIC_BASE_URL` exercised the temporary-copy path (transient). The subscription requests took a different path (kept), where the CLI renders a stored record into an official turn-scoped system message. Test each path separately.
 
@@ -26,6 +59,8 @@ With the Messages API, append e.g. `{"role":"system","content":"Answer this turn
 
 ## Contents
 
+- [2.1.321 v3: human input only](#21321-v3-send-only-on-the-first-request-after-human-input)
+- [2.1.321 v1/v2: ordinary-chat ordering fix](#21321-follow-up-where-did-the-reminder-go-in-ordinary-chat)
 - [The short version](#the-short-version)
 - [What this mechanism is](#what-this-mechanism-is)
 - [Turning it off without touching the binary](#turning-it-off-without-touching-the-binary)
@@ -60,7 +95,7 @@ The rest of this document is how we got there, and one concrete thing to do with
 
 ## What this mechanism is
 
-Before each API call, Claude Code decides whether to **temporarily** add a reminder to the request. The way it does this is unusual:
+**This section describes the 2.1.258 transient path.** Before each API call, Claude Code decides whether to **temporarily** add a reminder to the request. The way it does this is unusual:
 
 1. Look at the last non-attachment message in the real history. Is it a **user message containing a `tool_result`**? If not, do nothing.
 2. If it is, **copy the entire history**, splice an attachment in after that message, and call the API with the **copy**. The model receives text wrapped in `<system-reminder>`.
@@ -119,7 +154,7 @@ These are official environment variables. No file is modified. **If clean contex
 
 ### Turning it off does not save your prompt cache
 
-There is an intuition that disabling injections reduces cache invalidation. We ran a same-starting-point A/B (identical prompt, six identical tool calls, alternating on and off):
+There is an intuition that disabling injections reduces cache invalidation. In the original 2.1.258 investigation, we ran a same-starting-point A/B (identical prompt, six identical tool calls, alternating on and off):
 
 | | Off | On |
 |---|---|---|
@@ -370,7 +405,7 @@ File size before and after: 215,473,560. Not one byte different.
 CLAUDE_CODE_GENTLE_PARASOL='file:/absolute/path/reminders/{sid}.txt'
 ```
 
-Whatever you write into that file is what the next request carries. No process restart needed.
+With this 2.1.258 adaptation, whatever you write into that file is what the next request carries. No process restart needed. The 2.1.321 v3 file slot instead waits for the next human input to read it again; tool continuations do not read it.
 
 Write to it **atomically** (temp file → `fsync` → `os.replace`), or you risk reading a half-written file. You should also impose your own size limit: this patch performs no length check and will read whatever you put there.
 
@@ -403,7 +438,7 @@ What each part buys you:
 - `--input-format stream-json` → one live process can take several turns, which is required to test whether content can change mid-session
 - The mock only needs to return a minimal SSE response; return a `tool_use` block when you want to exercise the tool path
 
-Then count your marker in each captured body. `examples/probe.py` is a complete implementation.
+Then count your marker in each captured body. [examples/probe.py](examples/probe.py) is the complete original 2.1.258 transient experiment. Its whole-history marker counts are not a verdict for 2.1.321 kept: old notes are resent in place, so count new notes as described above. The script also provides no kept-path selector; record any path you cannot exercise in your environment as untested.
 
 **Why this beats asking the model:** the model may have seen it and not mentioned it (a false negative), or been influenced by something else. The request body is the fact.
 
@@ -417,7 +452,7 @@ Text you put in the slot should be a **self-explanatory complete sentence**. A b
 
 ## Measured results
 
-All runs used a loopback mock, a fake key and an isolated config directory. **No real model was called.**
+**These are results for the original 2.1.258 adaptation.** All runs used a loopback mock, a fake key and an isolated config directory. **No real model was called.** See the five-request table at the top for 2.1.321 v3 timing.
 
 | Scenario | Reminders per request |
 |---|---|
@@ -442,11 +477,13 @@ request 5: [A=0, B=0, C=1]   <- UTF-8 content, fine
 
 One user input followed by three tool cycles: **four model requests, each carrying one copy**; the next input, with the file changed, carried only the new one.
 
-### The unit is one model request
+### In 2.1.258, the unit is one model request
 
 Not one thing you typed, and not one tool. The request triggered by your input and the continuation request after each tool result **each carry one copy**. Parallel tools that return together and trigger a single continuation produce a single copy.
 
 It does **not** accumulate — at most one new reminder in any single body — but you pay its tokens once per request.
+
+This historical result does not apply to the 2.1.321 v3 file slot: the same human input and three tool continuations now add **1, 0, 0, 0** notes.
 
 ---
 
@@ -454,7 +491,7 @@ It does **not** accumulate — at most one new reminder in any single body — b
 
 **This is not a security boundary.** The injected text is a prompt, not an enforced constraint. Do not use it for access control.
 
-**"Never written to history" means it leaves the model's context, not that it is erased from disk.** The stock accounting entry is still written to the JSONL with the original text; it simply renders as empty and never re-enters context. If your threat model requires nothing on local disk, this is not that.
+**"Ephemeral" means it leaves subsequent model context, not that it is erased from disk.** Accounting entries are still written to JSONL with the original text. In 2.1.258 transient delivery, they render as empty. In 2.1.321 kept delivery, they reconstruct a scoped system message that clears when a later user message appears. If your threat model requires nothing on local disk, this is not that.
 
 **The performance impact of module-level fallback was not measured.** A 5.49 MB module moving from bytecode to source parsing costs startup time; we did not quantify it. Later, on 2.1.280, we applied the same fallback to a different module (the one holding the system prompt, about 4.0 MB of source) and measured it: time from launch to the first request went up by about 0.2 s (0.37 → 0.58 s); `--version` was unaffected. This repository's module is still not measured on its own, but that gives the order of magnitude. Method and numbers: [claude-code-strip-injections](https://github.com/lllq-123/claude-code-strip-injections/blob/main/README.en.md).
 
